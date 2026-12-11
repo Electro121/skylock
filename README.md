@@ -170,7 +170,3 @@ The aircraft id is at the end of the live view's address. `VISION_SECRET` comes 
 * No obstacle avoidance; the follow altitude must clear the surroundings.
 * Re-identification uses colour, so people dressed alike can be confused after a long occlusion; a learned embedding would slot into `appearance.py`.
 * The video delay used for timestamps is a calibrated setting, not measured per frame; a capture-time stamp from the camera would remove that assumption.
-
-## Author
-
-**Meraj Hossain Promit**, University of Dhaka · [promit7473.github.io](https://promit7473.github.io)
