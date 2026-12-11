@@ -1,0 +1,8 @@
+# Intelis Fleet Management System overrides, loaded after tracking.yaml and real.yaml
+# (scripts/run_platform.sh, platform.launch.py). The camera URL and the aircraft come from the launch.
+
+platform_link:
+  ros__parameters:
+    url: ws://127.0.0.1:8000/api/internal/vision/    # the platform's server on this computer
+    secret_env: VISION_SECRET                         # from the server's infra/.env
+    tracks_max_hz: 15.0

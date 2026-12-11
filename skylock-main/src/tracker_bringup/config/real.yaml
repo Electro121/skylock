@@ -1,0 +1,50 @@
+# Real drone overrides, loaded after tracking.yaml (scripts/run_real.sh, real.launch.py).
+
+rtsp_camera:
+  ros__parameters:
+    url: rtsp://127.0.0.1:8554/cam_web     # drone camera, relayed by MediaMTX on this PC
+    width: 1280
+    height: 720
+    hfov_deg: 81.0               # SIYI A8 mini; set to the real camera (calibrate to be sure)
+    latency: 0.25                # [s] capture -> arrival over the video link; tune from a step test
+
+bridge_link:
+  ros__parameters:
+    url: wss://localhost:10000/
+    token_env: GCS_TOKEN         # operator key comes from the environment
+    allow_arm: false             # arm + take off from the dashboard; allow_arm:=true enables the console ARM button
+
+perception:
+  ros__parameters:
+    lockable_classes: [person]   # the follow range model is a standing person
+    imgsz: 960                   # RTX GPU on the lab PC
+    reid_max_lost_time: 5.0      # [s] drop the lock (drone hovers) after 5 s unseen
+    threads: 8
+
+follow:
+  ros__parameters:
+    # Fixed, horizontal camera (no gimbal). The person's feet are only in view when they are
+    # below the optical axis by less than half the vertical FOV (~25.7 deg at 81 deg HFOV, 16:9):
+    # TRACK keeps distance >= height / tan(25.7 - feet_margin_deg) ~ 2.4 x height (3 deg margin
+    # for the nose pitching up), and never less than standoff_min.
+    # The range to the person fuses the feet on the ground with the person's size in the image
+    # (person_height): at 2-4 m up the feet alone are off by metres per degree of pitch.
+    altitude: 3.0
+    distance: 10.0               # [m] explicit: 'auto' needs a downward-pitched camera
+    camera_pitch_deg: 0.0
+    camera_hfov: 1.414           # 81 deg, same as rtsp_camera
+    camera_offset: [0.05, 0.0, -0.05]
+    v_max_xy: 1.5                # first flights (readiness report stage 5); the bridge caps at 5 m/s
+    v_max_z: 1.0
+    a_max_xy: 1.5
+    yaw_rate_max_deg: 30.0
+    keepout_soft: 6.0            # [m] no motion toward the person inside this, back off
+    keepout_hard: 4.0            # [m] back away at v_max_xy and climb
+    standoff_min: 7.0            # [m] closest TRACK distance (2026-10-27 flight: 8-9 m felt too far)
+    feet_margin_deg: 3.0
+    person_height: 1.7           # [m] set to the tracked person's height for the best range
+    min_altitude: 2.5
+    geofence_radius: 50.0
+    video_timeout: 1.0           # no camera frame for 1 s -> hover
+    pose_latency: 0.1            # [s] PX4 pose -> here; ARM round trip measured 0.23 s (2026-10-27), refine
+    px4_params: [""]             # never touch real PX4 parameters from here
