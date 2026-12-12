@@ -166,6 +166,7 @@ class FollowNode(Node):
         self.target_id = -1
         self.target_msg_t = None             # last tracking/target message (perception heartbeat)
         self.last_target_seen = 0.0
+        self.last_target_rx = 0.0     # when that measurement arrived here (last_target_seen is capture time)
         self.image_bearing, self.image_bearing_t = None, 0.0   # world bearing of the target in the image
         self.params_sent = False
         self.last_request = 0.0
@@ -284,6 +285,7 @@ class FollowNode(Node):
                                    throttle_duration_sec=5.0)
         self.estimator.update(m['xy'], m['range'], t, max(m['std'], 0.3))
         self.last_target_seen = t
+        self.last_target_rx = self.now()
         self.image_bearing = wrap(yaw_of(pose[1]) + self.camera.bearing_error(u))
         self.image_bearing_t = self.now()
 
@@ -361,7 +363,10 @@ class FollowNode(Node):
             raise ValueError('the drone is not flying: take off with the RC first')
         if self.target_status != TargetState.TRACKING or not self.estimator.valid:
             raise ValueError('lock a person first (click them; their box turns red)')
-        if self.now() - self.last_target_seen > 0.5:
+        # Fresh = a measurement arrived within 0.5 s. Not "captured within 0.5 s": the frame's capture
+        # time is already older by the video delay (~0.3-0.6 s through the platform's server), which
+        # used to refuse every start there.
+        if self.now() - self.last_target_rx > 0.5:
             raise ValueError('no fresh position of the person (feet and head out of view, or video stalled)')
         p = self.pose[0]
         if p[2] - self.ground_z < self.min_height:
