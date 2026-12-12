@@ -1,0 +1,17 @@
+# PX4 SITL (Gazebo) camera instead of the SIYI: loaded after real.yaml and platform.yaml with
+#   scripts/run_platform.sh <aircraft-id> params:=sim_gz.yaml
+# Matches PX4's mono_cam on gz_x500_mono_cam (forward, level): 1280x960, horizontal FOV 1.74 rad.
+# Never use this file on the real drone: the SIYI values in real.yaml are the real ones.
+
+rtsp_camera:
+  ros__parameters:
+    width: 1280
+    height: 960                  # 4:3, as Gazebo renders it (real.yaml: 720 for the SIYI's 16:9)
+    hfov_deg: 99.7               # 1.74 rad
+    latency: 0.35                # Gazebo -> RTSP script -> ground PC -> server: a little more than the radio link
+
+follow:
+  ros__parameters:
+    camera_hfov: 1.74            # same camera as above
+    camera_pitch_deg: 0.0        # gz_x500_mono_cam looks straight ahead (NOT the _down model)
+    camera_offset: [0.12, 0.03, 0.24]    # where mono_cam sits on the x500 (model.sdf)

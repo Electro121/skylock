@@ -51,6 +51,7 @@ class PlatformLink(Node):
             ('url', 'ws://127.0.0.1:8000/api/internal/vision/'),
             ('secret_env', 'VISION_SECRET'),
             ('aircraft_id', ''),
+            ('camera_id', ''),                  # which of its cameras (set by skylock_service.py)
             ('passive', False),                 # observe only: never send a setpoint or mode toward the drone
             ('stale_after', 3.0),               # [s] heartbeat age -> reported as disconnected
             ('tracks_max_hz', 15.0),
@@ -247,7 +248,8 @@ class PlatformLink(Node):
                 async with websockets.connect(url, open_timeout=10, ping_interval=5, ping_timeout=5,
                                               max_size=2 ** 20) as ws:
                     self.ws = ws
-                    await ws.send(json.dumps({'type': 'hello', 'aircraft_id': self.prm['aircraft_id']}))
+                    await ws.send(json.dumps({'type': 'hello', 'aircraft_id': self.prm['aircraft_id'],
+                                              'camera_id': self.prm['camera_id']}))
                     self.connected = True
                     self.get_logger().info(f'connected to {shown}')
                     async for raw in ws:

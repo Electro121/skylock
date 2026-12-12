@@ -28,6 +28,7 @@ from tracker_interfaces.srv import LockTarget
 from tracker_perception.byte_tracker import ByteTracker
 from tracker_perception.camera_motion import CameraMotion
 from tracker_perception.detector import YoloDetector
+from tracker_perception.id_memory import IdMemory
 from tracker_perception.target_lock import TargetLock
 
 CLASS_COLOURS = {'person': (60, 220, 60), 'car': (255, 160, 40), 'truck': (255, 100, 0),
@@ -53,6 +54,12 @@ class PerceptionNode(Node):
             ('reid_max_distance', 0.35),
             ('reid_max_lost_time', 20.0),
             ('annotated_max_hz', 15.0),
+            # ID memory (id_memory.py): a returning person keeps their ID. id_memory_s 0 = off.
+            ('id_memory_s', 10.0),           # [s] how long a lost person is remembered
+            ('id_appearance_max', 0.30),     # colour distance accepted (0 identical .. 1 disjoint)
+            ('id_gate_base', 0.10),          # position gate, picture diagonals ...
+            ('id_gate_growth', 0.10),        # ... plus this per second lost
+            ('id_min_margin', 0.05),         # best match must beat the second by this, else new ID
         ])
         prm = {x.name: x.value for x in p}
         weights = prm['weights'] or os.path.join(os.environ.get('TRACKING_WS', ''), 'assets/weights/yolo11s.pt')
@@ -61,9 +68,12 @@ class PerceptionNode(Node):
         self.get_logger().info(f'detector {weights} on {self.detector.device}, imgsz {prm["imgsz"]}')
         self.names = self.detector.names
         self.lockable = set(prm['lockable_classes'])
+        self.memory = IdMemory(memory_s=prm['id_memory_s'], max_app_dist=prm['id_appearance_max'],
+                               gate_base=prm['id_gate_base'], gate_growth=prm['id_gate_growth'],
+                               min_margin=prm['id_min_margin']) if prm['id_memory_s'] > 0 else None
         self.tracker = ByteTracker(high_thresh=prm['high_thresh'], new_track_thresh=prm['new_track_thresh'],
                                    min_hits=prm['min_hits'],
-                                   max_lost=prm['max_lost_frames'])
+                                   max_lost=prm['max_lost_frames'], id_memory=self.memory)
         self.gmc = CameraMotion()
         self.lock = TargetLock(max_app_dist=prm['reid_max_distance'], max_lost_time=prm['reid_max_lost_time'])
         self.annotated_period = 1.0 / prm['annotated_max_hz']
@@ -125,7 +135,7 @@ class PerceptionNode(Node):
             dets = self.detector(frame)
             motion = self.gmc.estimate(frame, dets.boxes)
             with self._state_lock:
-                tracks = self.tracker.update(dets, motion)
+                tracks = self.tracker.update(dets, motion, frame=frame, now=time.monotonic())
                 target = self.lock.update(tracks, frame, time.monotonic())
                 self._tracks, self._frame = tracks, frame
                 status, lost_for, locked_id = self.lock.status, self.lock.lost_for, self.lock.track_id

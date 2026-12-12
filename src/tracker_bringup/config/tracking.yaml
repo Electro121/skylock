@@ -16,6 +16,12 @@ perception:
     max_lost_frames: 45
     reid_max_distance: 0.35      # appearance gate (Bhattacharyya) for re-identification
     reid_max_lost_time: 20.0     # [s] give up the lock after this long unseen
+    # ID memory (id_memory.py): a person hidden or out of the picture keeps their ID when they come back
+    id_memory_s: 10.0            # [s] how long a lost person is remembered (0 = off: plain ByteTrack IDs)
+    id_appearance_max: 0.30      # colour distance accepted (0 identical .. 1 disjoint)
+    id_gate_base: 0.10           # position gate: picture diagonals ...
+    id_gate_growth: 0.10         # ... plus this per second lost
+    id_min_margin: 0.05          # the best match must beat the second by this, else a new ID
 
 follow:
   ros__parameters:

@@ -157,16 +157,26 @@ The RC safety pilot takes off and hovers; the operator locks a person and presse
 
 With the fleet platform, the website is the operator console and the drone is reached through the platform's server (no Tailscale, no operator key). Perception and the follow controller run unchanged; `platform_link` replaces `bridge_link` and the OpenCV console (same MAVROS topics and services).
 
+**Normal use: the service.** Install once on the platform server, then nothing to start by hand:
+```bash
+scripts/build.sh
+sudo scripts/install_service.sh          # systemd unit "skylock"; log: journalctl -u skylock -f
+```
+`scripts/skylock_service.py` connects to the platform and waits. When someone switches **Detect** on, the platform sends the drone and camera with the camera's view angle, tilt and delay, whether it is the PX4 SITL simulation, and the drone's Follow speed limit. The service measures the picture size from the stream (ffprobe), writes these to `log/platform_job.yaml` (loaded after `tracking.yaml`, `real.yaml`, `platform.yaml`) and starts `platform.launch.py`. Another camera or drone: restarted with the new settings. Detect off for 3 minutes: stopped. Extra launch arguments: `SKYLOCK_ARGS` in `/etc/skylock.env` (e.g. `weights:=… imgsz:=640`).
+
+By hand (tests, one camera):
 ```bash
 scripts/run_platform.sh <aircraft-id> passive:=true     # watch only: boxes on the website, nothing sent
 scripts/run_platform.sh <aircraft-id>                    # flight: lock and follow from the website
 ```
 
-The aircraft id is at the end of the live view's address. `VISION_SECRET` comes from the platform's `infra/.env`; the camera address is asked from the platform. The platform only lets setpoints through while the person in control has started **Follow** and keeps that page open; any flight key, Pause, the RC mode switch or a lost tracker ends follow and the drone holds. Optional launch settings: `platform_url:=…` (another server address), `camera_latency:=…` (video delay; 0 for a video file), `imgsz:=…`, `weights:=…`.
+`VISION_SECRET` comes from the platform's `infra/.env`. The platform only lets setpoints through while the person in control has started **Follow** and keeps that page open; any flight key, Pause, the RC mode switch or a lost tracker ends follow and the drone holds. The ground station caps every setpoint at the drone's speed limit and PX4's own.
+
+**Track IDs** survive occlusions and people leaving and re-entering the picture: `id_memory.py` keeps each confirmed track's colour appearance (learnt only while it overlaps nobody) and heading, and a newly confirmed track first gets the ID of a person lost in the last `id_memory_s` seconds if appearance, size and position (where they were heading, or the same picture edge) agree, and the match is clearly better than any other. ByteTrack's own revival of a lost track by box overlap must also pass the colour check after 0.5 s, so someone else stepping into the spot doesn't take the ID. Settings (perception node, `tracking.yaml`): `id_memory_s` (10 s, 0 = off), `id_appearance_max` (0.30), `id_gate_base` / `id_gate_growth` (0.10 + 0.10 per second, of the picture diagonal), `id_min_margin` (0.05). Tests: `src/tracker_perception/test/test_id_memory.py` (occlusion, re-entry, turning back while hidden, crossing, a different person, look-alikes, a crowd).
 
 ## Limitations
 
 * The feet-ray range assumes flat ground.
 * No obstacle avoidance; the follow altitude must clear the surroundings.
-* Re-identification uses colour, so people dressed alike can be confused after a long occlusion; a learned embedding would slot into `appearance.py`.
+* Re-identification uses colour, so people dressed alike are not told apart after a long occlusion (the ID memory then gives a new ID rather than guess); a learned embedding would slot into `appearance.py`.
 * The video delay used for timestamps is a calibrated setting, not measured per frame; a capture-time stamp from the camera would remove that assumption.

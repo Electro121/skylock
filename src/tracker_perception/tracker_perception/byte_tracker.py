@@ -15,6 +15,8 @@ Per frame:
   5. Unmatched confirmed tracks become LOST and coast on their Kalman
      prediction for `max_lost` frames before being removed.
   6. Unmatched high detections above `new_track_thresh` start tentative tracks.
+  7. (optional, `id_memory`) A track that is confirmed is first compared with the people lost
+     recently (id_memory.py: appearance + motion + size): a returning person gets their old ID.
 """
 import itertools
 
@@ -91,7 +93,7 @@ class Track:
 class ByteTracker:
     def __init__(self, high_thresh=0.45, low_thresh=0.1, new_track_thresh=0.55,
                  match_thresh=0.8, second_match_thresh=0.5, tentative_match_thresh=0.7,
-                 min_hits=3, max_lost=45, buffer=0.3):
+                 min_hits=3, max_lost=45, buffer=0.3, id_memory=None):
         self.high, self.low, self.new_thresh = high_thresh, low_thresh, new_track_thresh
         self.match_thresh, self.second_thresh = match_thresh, second_match_thresh
         self.tentative_thresh = tentative_match_thresh
@@ -99,6 +101,7 @@ class ByteTracker:
         self.buffer = buffer
         self.tracks = []
         self.frame = 0
+        self.memory = id_memory          # IdMemory, or None (IDs as plain ByteTrack gives them)
 
     def _cost(self, tracks, boxes, scores, classes, fuse_score, buffer=0.0):
         if not tracks or len(boxes) == 0:
@@ -111,9 +114,9 @@ class ByteTracker:
         cost[cls_t[:, None] != classes[None, :]] = 1e3      # never match across classes
         return cost
 
-    def update(self, dets, camera_motion=None):
-        """dets: Detections; camera_motion: 2x3 affine prev->current frame.
-        Returns the list of confirmed (TRACKED or LOST) tracks."""
+    def update(self, dets, camera_motion=None, frame=None, now=None):
+        """dets: Detections; camera_motion: 2x3 affine prev->current frame; frame (BGR) and now [s] for
+        the ID memory. Returns the list of confirmed (TRACKED or LOST) tracks."""
         self.frame += 1
         for t in self.tracks:
             t.predict()
@@ -130,6 +133,13 @@ class ByteTracker:
         # stage 1: high detections <-> confirmed tracks
         cost = self._cost(confirmed, D_hi.boxes, D_hi.scores, D_hi.classes, fuse_score=True,
                           buffer=self.buffer)
+        if self.memory is not None and now is not None:      # a lost track revived by overlap alone must
+            for ti, t in enumerate(confirmed):                # also look like that person (else: someone else)
+                if t.state != LOST:
+                    continue
+                for di in np.nonzero(cost[ti] <= self.match_thresh)[0]:
+                    if not self.memory.accept_revival(t, D_hi.boxes[di], frame, now):
+                        cost[ti, di] = 1e3
         m1, um_t, um_d = assign(cost, self.match_thresh)
         for ti, di in m1:
             confirmed[ti].update(D_hi.boxes[di], D_hi.scores[di])
@@ -151,12 +161,26 @@ class ByteTracker:
         cost = self._cost(tentative, left.boxes, left.scores, left.classes, fuse_score=True,
                           buffer=self.buffer)
         m3, um_tent, um_left = assign(cost, self.tentative_thresh)
+        newly = []
         for ti, di in m3:
             t = tentative[ti]
             t.update(left.boxes[di], left.scores[di])
             if t.hits >= self.min_hits:
                 t.state = TRACKED
+                newly.append(t)
         dead = {tentative[i].id for i in um_tent}
+        if self.memory is not None and newly and now is not None:
+            visible = [t for t in self.tracks if t.state == TRACKED]
+            for t in newly:
+                coasting = [o for o in self.tracks if o.state == LOST]
+                rid = self.memory.recall(t, frame, now, coasting=coasting, visible=visible)
+                if rid != t.id:                  # a returning person: their old ID, the coasting copy goes
+                    old = next((o for o in self.tracks if o.id == rid), None)
+                    if old is not None:
+                        self.tracks.remove(old)
+                        if hasattr(old, "app") and old.app.mean is not None:
+                            t.app = old.app
+                    t.id = rid
 
         # births
         first_frame = self.frame == 1
@@ -165,6 +189,13 @@ class ByteTracker:
                 self.tracks.append(Track(left.boxes[di], left.scores[di], left.classes[di],
                                          confirmed=first_frame))
 
+        if self.memory is not None and now is not None:
+            for t in self.tracks:
+                if t.state == LOST and t.lost_frames > self.max_lost:
+                    self.memory.forget(t, now)
         self.tracks = [t for t in self.tracks
                        if t.id not in dead and not (t.state == LOST and t.lost_frames > self.max_lost)]
-        return [t for t in self.tracks if t.state != TENTATIVE]
+        out = [t for t in self.tracks if t.state != TENTATIVE]
+        if self.memory is not None and now is not None:
+            self.memory.observe(out, frame, now, camera_motion)
+        return out

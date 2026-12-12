@@ -21,6 +21,12 @@ def launch_setup(context):
     ws = Path(os.environ.get('TRACKING_WS') or bringup.parents[3])
     params = [str(bringup / 'config' / 'tracking.yaml'), str(bringup / 'config' / 'real.yaml'),
               str(bringup / 'config' / 'platform.yaml')]
+    extra = LaunchConfiguration('params').perform(context)
+    if extra:                                             # e.g. sim_gz.yaml for the PX4 SITL camera
+        path = Path(extra) if '/' in extra else bringup / 'config' / extra
+        if not path.is_file():
+            raise RuntimeError(f'params file not found: {path}')
+        params.append(str(path))
     weights = LaunchConfiguration('weights').perform(context) or str(ws / 'assets' / 'weights' / 'yolo11l.pt')
     venv = ws / '.venv' / 'bin' / 'python'
     prefix = [str(venv)] if venv.exists() else None      # torch / ultralytics live in the venv
@@ -54,6 +60,8 @@ def generate_launch_description():
         DeclareLaunchArgument('aircraft', description='the aircraft id on the platform (Fleet page)'),
         DeclareLaunchArgument('camera_url', description='RTSP address of that camera (run_platform.sh asks the server)'),
         DeclareLaunchArgument('weights', default_value='', description='YOLO weights path'),
+        DeclareLaunchArgument('params', default_value='',
+                              description='extra settings file, last (e.g. sim_gz.yaml for the PX4 SITL camera)'),
         DeclareLaunchArgument('platform_url', default_value='',
                               description='the platform server (default: platform.yaml, ws://127.0.0.1:8000/...)'),
         DeclareLaunchArgument('camera_latency', default_value='',
